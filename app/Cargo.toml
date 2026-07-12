@@ -1,0 +1,16 @@
+[package]
+name = "stadhouder-example"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "stadhouder-example"
+path = "src/main.rs"
+
+[dependencies]
+# The stadhouder library has no stable-ABI pre-built form to depend on -
+# an application compiles its `common`/`service` crate source directly
+# into its own service program. tools/scripts/stage-stadhouder.sh unpacks
+# that source here from the downloaded release archive.
+stadhouder = { path = "../tools/downloads/stadhouder/src/service" }
+serde_json = "1"

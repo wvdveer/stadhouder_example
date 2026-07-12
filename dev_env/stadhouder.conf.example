@@ -1,0 +1,12 @@
+# Per-developer overrides for where fetch-stadhouder.sh / stage-stadhouder.sh
+# get the stadhouder release package. Copy to dev_env/stadhouder.conf
+# (gitignored) and edit. Sourced as shell - keep it KEY=value.
+
+# Where the archives live. http(s):// or file:// both work. Point this at
+# a local checkout's package/ dir (built via tools/scripts/package.sh
+# --all in the stadhouder repo) while stadhouder has no published release
+# yet, or while developing against local changes.
+#STADHOUDER_RELEASE_BASE=file:///C:/projects/rust/stadhouder/package/
+
+# Which release to use (underscored form, as in the archive filenames).
+#STADHOUDER_VERSION=0_1_0

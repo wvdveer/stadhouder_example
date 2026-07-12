@@ -1,0 +1,14 @@
+[package]
+name = "cron-sim"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "cron-sim"
+path = "src/main.rs"
+
+[dependencies]
+# From the unpacked stadhouder release archive - see
+# tools/scripts/stage-stadhouder.sh.
+common = { path = "../downloads/stadhouder/src/common" }
+clap = { version = "4", features = ["derive"] }
