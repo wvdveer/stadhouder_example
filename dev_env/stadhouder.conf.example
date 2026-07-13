@@ -6,7 +6,7 @@
 # a local checkout's package/ dir (built via tools/scripts/package.sh
 # --all in the stadhouder repo) while stadhouder has no published release
 # yet, or while developing against local changes.
-#STADHOUDER_RELEASE_BASE=file:///C:/projects/rust/stadhouder/package/
+#STADHOUDER_RELEASE_BASE=https://github.com/wvdveer/stadhouder/releases/download/version_0_2_0/
 
 # Which release to use (underscored form, as in the archive filenames).
-#STADHOUDER_VERSION=0_1_0
+#STADHOUDER_VERSION=0_2_0

@@ -36,7 +36,9 @@
     justify-content: space-between;
   }
   header h1 { font-size: 1rem; margin: 0; font-weight: 600; }
+  .status-group { display: flex; align-items: center; gap: 0.75rem; }
   header .status { font-size: 0.8rem; color: var(--muted); }
+  header .status:empty { display: none; }
 
   #join-screen {
     flex: 1;
@@ -98,6 +100,29 @@
     font-style: italic;
   }
 
+  #scheduled-list {
+    list-style: none;
+    margin: 0;
+    padding: 0 1rem;
+  }
+  #scheduled-list:empty { display: none; }
+  #scheduled-list li {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.8rem;
+    color: var(--muted);
+    padding: 0.2rem 0;
+  }
+  #scheduled-list li .text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #scheduled-list li button {
+    padding: 0.2rem 0.5rem;
+    font-size: 0.75rem;
+    background: transparent;
+    color: var(--error);
+    border: 1px solid var(--border);
+  }
+
   #compose {
     display: flex;
     gap: 0.5rem;
@@ -108,6 +133,15 @@
   #compose input[type=text] {
     flex: 1;
     padding: 0.6rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 1rem;
+    background: var(--bg);
+    color: var(--text);
+  }
+  #compose input[type=number] {
+    width: 4.5rem;
+    padding: 0.6rem 0.5rem;
     border: 1px solid var(--border);
     border-radius: 8px;
     font-size: 1rem;
@@ -131,7 +165,10 @@
 
 <header>
   <h1>stadhouder chat</h1>
-  <span class="status" id="status">not connected</span>
+  <div class="status-group">
+    <span class="status" id="memory-status"></span>
+    <span class="status" id="status">not connected</span>
+  </div>
 </header>
 
 <div id="join-screen">
@@ -146,9 +183,12 @@
 <div id="room">
   <div id="messages"></div>
   <div id="typing-indicator"></div>
+  <ul id="scheduled-list"></ul>
   <form id="compose">
     <input type="text" id="message-input" placeholder="Say something..." autocomplete="off" maxlength="2000">
+    <input type="number" id="schedule-delay" min="1" max="86400" value="30" title="Delay, in seconds">
     <button type="submit">Send</button>
+    <button type="button" id="schedule-btn">Schedule</button>
   </form>
 </div>
 
@@ -164,15 +204,20 @@
   const nameInput = document.getElementById("name-input");
   const composeForm = document.getElementById("compose");
   const messageInput = document.getElementById("message-input");
+  const scheduleDelayInput = document.getElementById("schedule-delay");
+  const scheduleBtn = document.getElementById("schedule-btn");
+  const scheduledListEl = document.getElementById("scheduled-list");
   const messagesEl = document.getElementById("messages");
   const typingEl = document.getElementById("typing-indicator");
   const statusEl = document.getElementById("status");
+  const memoryStatusEl = document.getElementById("memory-status");
 
   let connectionId = null;
   let myName = null;
   let connected = false;
   let lastTypingSent = 0;
   const typingUsers = new Map(); // connection_id -> name
+  const myScheduled = new Map(); // schedule id -> {text, fireMs}
 
   function escapeHtml(s) {
     return s.replace(/[&<>"']/g, (c) => ({
@@ -220,6 +265,38 @@
     }
   }
 
+  // Shown as given - if MEMORY_LIMIT_MB isn't configured on the service,
+  // this reads a flat 0%, since process_messages doesn't distinguish
+  // "not configured" from "genuinely near zero" (unlike the client CGI's
+  // own status endpoint, which reports null in that case).
+  function updateMemoryStatus(pct) {
+    if (typeof pct !== "number") return;
+    memoryStatusEl.textContent = `memory: ${pct.toFixed(1)}%`;
+  }
+
+  // Renders once per change (a "scheduled" or "schedule_cancelled" reply,
+  // or the eventual "chat" delivery) - no client-side timer. The fire time
+  // shown is fixed, not a live countdown: stadhouder's own timer on the
+  // service decides when it actually fires, and this page finding out
+  // about it (or even being open at all) has no bearing on that.
+  function renderScheduled() {
+    scheduledListEl.innerHTML = "";
+    for (const [id, { text, fireMs }] of myScheduled) {
+      const li = document.createElement("li");
+      const textSpan = document.createElement("span");
+      textSpan.className = "text";
+      textSpan.textContent = `"${text}" at ${new Date(fireMs).toLocaleTimeString()}`;
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.textContent = "Cancel";
+      cancelBtn.addEventListener("click", () => {
+        callClient({ kind: "send", connection_id: connectionId, message: { cmd: "cancel_schedule", id } }).catch(() => {});
+      });
+      li.append(textSpan, cancelBtn);
+      scheduledListEl.appendChild(li);
+    }
+  }
+
   // callClient <request object> -> the client CGI program's JSON envelope
   // ({ok, error, data}) - never throws for an application-level error
   // (ok:false), only for a genuine network/transport failure.
@@ -232,6 +309,7 @@
     switch (msg.type) {
       case "joined":
         if (msg.connection_id !== connectionId) appendSystem(`${msg.user} joined the room`);
+        updateMemoryStatus(msg.memory_pct);
         break;
       case "left":
         typingUsers.delete(msg.connection_id);
@@ -240,7 +318,8 @@
         break;
       case "chat": {
         const mine = msg.user === myName;
-        appendBubble(mine ? "mine" : "", mine ? "" : msg.user, msg.text);
+        appendBubble(mine ? "mine" : "", mine ? "" : msg.user, msg.scheduled_id ? `${msg.text} (scheduled)` : msg.text);
+        if (msg.scheduled_id && myScheduled.delete(msg.scheduled_id)) renderScheduled();
         break;
       }
       case "typing":
@@ -253,8 +332,19 @@
         typingUsers.delete(msg.connection_id);
         renderTyping();
         break;
+      case "memory":
+        updateMemoryStatus(msg.pct);
+        break;
       case "roster":
         appendSystem("In the room: " + msg.users.join(", "));
+        break;
+      case "scheduled":
+        myScheduled.set(msg.id, { text: msg.text, fireMs: msg.fire_ms });
+        renderScheduled();
+        break;
+      case "schedule_cancelled":
+        myScheduled.delete(msg.id);
+        renderScheduled();
         break;
       case "error":
         appendError(msg.message);
@@ -325,6 +415,22 @@
       await callClient({ kind: "send", connection_id: connectionId, message: { cmd: "chat", text } });
     } catch (err) {
       appendError("Failed to send - connection may be lost.");
+    }
+  });
+
+  scheduleBtn.addEventListener("click", async () => {
+    const text = messageInput.value.trim();
+    const delaySeconds = Number(scheduleDelayInput.value);
+    if (!text || !connected || !(delaySeconds > 0)) return;
+    messageInput.value = "";
+    try {
+      await callClient({
+        kind: "send",
+        connection_id: connectionId,
+        message: { cmd: "schedule", text, delay_ms: Math.round(delaySeconds * 1000) },
+      });
+    } catch (err) {
+      appendError("Failed to schedule - connection may be lost.");
     }
   });
 
